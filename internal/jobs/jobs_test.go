@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,5 +24,18 @@ func TestRunner(t *testing.T) {
 	r.Run(ctx)
 	if ok.Load() < 3 || failed.Load() != ok.Load() {
 		t.Fatalf("ticker ran %d/%d", ok.Load(), failed.Load())
+	}
+}
+
+func TestFileTasksNames(t *testing.T) {
+	t.Parallel()
+	var names []string
+	for _, task := range FileTasks(nil, nil, nil, nil) {
+		names = append(names, task.Name)
+	}
+	for _, want := range []string{"expired-links", "stale-uploads", "expired-download-tokens", "orphan-blobs", "stale-temp-files"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("task %q missing from %v", want, names)
+		}
 	}
 }
