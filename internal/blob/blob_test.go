@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -294,6 +296,90 @@ func TestWriteReadServe(t *testing.T) {
 	}
 	if err := s.WritePart("../../etc", 0, 1, strings.NewReader("x")); err == nil {
 		t.Error("path traversal accepted")
+	}
+}
+
+// Remove is verified and retried; a directory that still resists is reported
+// with its id and left to the orphan sweep. Not parallel: it replaces removeAll.
+func TestRemoveVerifiedAndRetried(t *testing.T) {
+	s := newStore(t, nil)
+	id := ids.New()
+	if err := s.WritePart(id, 0, PartCipherSize, bytes.NewReader(randBytes(PartCipherSize))); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := s.dir(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	orig := removeAll
+	t.Cleanup(func() { removeAll = orig })
+	var calls atomic.Int64
+	removeAll = func(path string) error {
+		if calls.Add(1) < 3 {
+			return errors.New("transient")
+		}
+		return orig(path)
+	}
+	if err := s.Remove(id); err != nil {
+		t.Fatalf("Remove after two transient failures: %v", err)
+	}
+	if calls.Load() != 3 {
+		t.Errorf("removeAll called %d times, want 3", calls.Load())
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("blob directory still present")
+	}
+
+	// A removal that keeps failing is an error naming the blob, and the
+	// directory is left for the orphan sweep.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	removeAll = func(string) error { return errors.New("nope") }
+	err = s.Remove(id)
+	if err == nil || !strings.Contains(err.Error(), id) {
+		t.Errorf("persistent failure: %v", err)
+	}
+	if _, statErr := os.Stat(dir); statErr != nil {
+		t.Error("failed removal deleted the directory anyway")
+	}
+}
+
+func TestRemoveStaleTempFiles(t *testing.T) {
+	t.Parallel()
+	s := newStore(t, nil)
+	id := ids.New()
+	if err := s.WritePart(id, 0, PartCipherSize, bytes.NewReader(randBytes(PartCipherSize))); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := s.dir(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(dir, tempPrefix+"part00000-1")
+	fresh := filepath.Join(dir, tempPrefix+"part00001-2")
+	for _, p := range []string{stale, fresh} {
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	past := time.Now().Add(-4 * time.Hour)
+	if err := os.Chtimes(stale, past, past); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.RemoveStaleTempFiles(context.Background(), time.Now().Add(-3*time.Hour))
+	if err != nil || n != 1 {
+		t.Fatalf("RemoveStaleTempFiles: n=%d err=%v", n, err)
+	}
+	if _, err := os.Stat(stale); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("stale temp file kept")
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Error("fresh temp file removed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, partName(0))); err != nil {
+		t.Error("committed part removed")
 	}
 }
 

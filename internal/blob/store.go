@@ -51,7 +51,11 @@ type Store struct {
 	locks keyed.Mutex
 }
 
-const partPrefix = "part"
+const (
+	partPrefix = "part"
+	// tempPrefix marks temporary part files still being written.
+	tempPrefix = ".tmp-"
+)
 
 // New returns a store rooted at dir (created with mode 0700 if needed).
 func New(dir string, o Options) (*Store, error) {
@@ -127,7 +131,7 @@ func (s *Store) WritePartIf(ctx context.Context, id string, n int, want int64, r
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return mapNoSpace(err)
 	}
-	f, err := os.CreateTemp(dir, ".tmp-"+partName(n)+"-*")
+	f, err := os.CreateTemp(dir, tempPrefix+partName(n)+"-*")
 	if err != nil {
 		return mapNoSpace(err)
 	}
@@ -246,22 +250,87 @@ func (s *Store) Verify(id string, g Geometry) error {
 	return nil
 }
 
+// removeAttempts bounds the retries of a blob directory removal, and
+// removeRetryWait waits between them.
+const (
+	removeAttempts  = 3
+	removeRetryWait = 20 * time.Millisecond
+)
+
+// removeAll is os.RemoveAll, replaceable in tests.
+var removeAll = os.RemoveAll
+
 // Remove deletes blob id from disk and prunes the now-empty shard
-// directories. Removing a missing blob is not an error.
+// directories. Removing a missing blob is not an error. The removal is
+// verified and retried, and the shard directory is synced so the deletion
+// survives a crash; a directory that still resists is left to the orphan
+// sweep, and the error names the blob.
 func (s *Store) Remove(id string) error {
 	dir, err := s.dir(id)
 	if err != nil {
 		return err
 	}
-	if err := os.RemoveAll(dir); err != nil {
-		return err
+	shard := filepath.Dir(dir)
+	var lastErr error
+	for i := range removeAttempts {
+		if i > 0 {
+			time.Sleep(removeRetryWait)
+		}
+		if err := removeAll(dir); err != nil {
+			lastErr = err
+			continue
+		}
+		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+			_ = syncDir(shard) // persist the deletion in the shard directory
+			// Best effort: os.Remove fails on non-empty directories.
+			if os.Remove(shard) == nil {
+				_ = os.Remove(filepath.Dir(shard))
+			}
+			return nil
+		} else if err != nil {
+			lastErr = err
+		} else {
+			lastErr = fs.ErrExist
+		}
 	}
-	// Best effort: os.Remove fails on non-empty directories.
-	shard2 := filepath.Dir(dir)
-	if os.Remove(shard2) == nil {
-		_ = os.Remove(filepath.Dir(shard2))
-	}
-	return nil
+	return fmt.Errorf("blob: remove %s: %w", id, lastErr)
+}
+
+// RemoveStaleTempFiles deletes temporary part files (tempPrefix) older than
+// before in every blob directory and returns how many were removed. A part
+// write is bounded by its write deadline, so an older temp file belongs to a
+// crashed process and no live upload needs it.
+func (s *Store) RemoveStaleTempFiles(ctx context.Context, before time.Time) (int64, error) {
+	var n int64
+	var errs []error
+	err := s.Walk(ctx, func(id string, _ time.Time) error {
+		dir, err := s.dir(id)
+		if err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if !strings.HasPrefix(e.Name(), tempPrefix) || !e.Type().IsRegular() {
+				continue
+			}
+			info, err := e.Info()
+			if err != nil || info.ModTime().After(before) {
+				continue
+			}
+			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+				if !errors.Is(err, fs.ErrNotExist) {
+					errs = append(errs, err)
+				}
+				continue
+			}
+			n++
+		}
+		return nil
+	})
+	return n, errors.Join(append(errs, err)...)
 }
 
 // Walk calls fn with the id and modification time of every blob directory.
