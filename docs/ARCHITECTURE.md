@@ -346,8 +346,9 @@ CORP same-origin, `Accept-Ranges: bytes`, no `Last-Modified`/`ETag`.
   (every 5 min, and `dropr gc`) deletes their rows and files. After that the
   link is unknown (404).
 - The cleanup job also deletes incomplete uploads older than 24 h (releasing
-  request reservations), expired download tokens, and
-  blob directories without a row (older than 1 h).
+  request reservations), expired download tokens, blob directories without a
+  row (older than 1 h), and temporary part files of crashed uploads (older
+  than 3 h).
 - `dropr user purge` deletes the affected blob files immediately.
 
 ### Error codes

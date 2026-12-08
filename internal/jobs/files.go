@@ -17,10 +17,15 @@ const (
 	// orphan sweep (rows are always created before their directory, so this
 	// is only a safety margin).
 	OrphanGrace = time.Hour
+	// StaleTempAge is how long a temporary part file may remain. A part
+	// write is bounded by its write deadline (2 min stall + 60 s reply), so
+	// an older temp file belongs to a crashed process.
+	StaleTempAge = 3 * time.Hour
 )
 
-// FileTasks returns the cleanup tasks for links, uploads, tokens and blob
-// files (DESIGN.md §4, §6). Rows are deleted first, in one transaction each,
+// FileTasks returns the cleanup tasks for links, uploads, tokens, blob files
+// and stale temporary part files (DESIGN.md §4, §6). Rows are deleted first,
+// in one transaction each,
 // then the files; files whose removal fails are picked up by the orphan
 // sweep on a later run. onPurged, if not nil, is called for every expired
 // link deleted, with kind "share" or "request" (audit.PurgeLogger).
@@ -59,6 +64,9 @@ func FileTasks(st *store.Store, blobs *blob.Store, now func() time.Time, onPurge
 		}},
 		{Name: "orphan-blobs", Run: func(ctx context.Context) (int64, error) {
 			return SweepOrphans(ctx, st, blobs, now().Add(-OrphanGrace))
+		}},
+		{Name: "stale-temp-files", Run: func(ctx context.Context) (int64, error) {
+			return blobs.RemoveStaleTempFiles(ctx, now().Add(-StaleTempAge))
 		}},
 	}
 }
