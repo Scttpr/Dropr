@@ -100,6 +100,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		MaxRequestBytes:     blob.CipherSize(l.MaxFileSizeBytes),
 		InboxCount:          inbox,
 		LinkCount:           links,
+		SplitKey:            s.cfg.Sharing.SplitKey,
 	}})
 }
 

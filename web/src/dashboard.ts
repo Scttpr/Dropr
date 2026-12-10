@@ -23,7 +23,7 @@ import { Notice, byId, dataInt, el, maybeId, pageRoot, revealJsOnly, warnBeforeU
 import { DropReadError, MAX_DROPPED_FILES, TooManyFilesError, attachDropZone, relativePath } from "./lib/dropzone.ts";
 import { expiryChoiceText, formatBytes, formatInteger } from "./lib/format.ts";
 import { t } from "./lib/i18n.ts";
-import { showLink } from "./lib/linkview.ts";
+import { showLink, showSplitLink } from "./lib/linkview.ts";
 import { KeyIdTakenError, requestKeysFor, requestPersistence } from "./lib/request-keys.ts";
 import { RateMeter } from "./lib/progress.ts";
 import { isAbortError } from "./lib/retry.ts";
@@ -121,6 +121,10 @@ function initShare(main: HTMLElement): void {
     retry: "upload-retry",
   });
   const result = byId("share-result");
+  const resultSplit = byId("share-result-split");
+  // sharing.split_key ("off" | "optional" | "always"), from data-split-key.
+  const splitMode = main.dataset["splitKey"] ?? "off";
+  const splitChk = maybeId("split-key", HTMLInputElement);
   let picked: PickedFile[] = [];
   let busy = false;
   warnBeforeUnload(() => busy);
@@ -243,12 +247,15 @@ function initShare(main: HTMLElement): void {
     input.focus();
   });
 
-  maybeId("share-another", HTMLButtonElement)?.addEventListener("click", () => {
+  const showForm = (): void => {
     result.hidden = true;
+    resultSplit.hidden = true;
     panel.hide();
     form.hidden = false;
     input.focus();
-  });
+  };
+  maybeId("share-another", HTMLButtonElement)?.addEventListener("click", showForm);
+  maybeId("share-another-split", HTMLButtonElement)?.addEventListener("click", showForm);
 
   /** Read every member once for its CRC-32, with progress and Cancel on the panel. */
   async function checksum(members: readonly ZipInput[], name: string): Promise<ZipInput[]> {
@@ -294,6 +301,7 @@ function initShare(main: HTMLElement): void {
     busy = true;
     zone.setEnabled(false);
     result.hidden = true;
+    resultSplit.hidden = true;
     form.hidden = true;
     let shareId: string | null = null;
     let finished = false;
@@ -322,17 +330,36 @@ function initShare(main: HTMLElement): void {
       });
       await runUploadWithPanel(uploader, panel, pl.name);
       finished = true;
-      const url = `${location.origin}/s/${created.share_id}#${encodeShareFragment(fk)}`;
+      const fragment = encodeShareFragment(fk);
+      const baseUrl = `${location.origin}/s/${created.share_id}`;
       fk.fill(0);
       panel.finish(t.uploadReady);
       bumpCount("link-count");
       picked = [];
       render();
-      showLink(
-        { container: "share-result", input: "share-link", copy: "share-copy", expiry: "share-expiry" },
-        url,
-        expiryChoiceText(expiresIn),
-      );
+      // The split presentation never assembles the full URL: the key travels
+      // separately, so a leaked link alone cannot decrypt anything.
+      if (splitMode === "always" || (splitMode === "optional" && (splitChk?.checked ?? false))) {
+        showSplitLink(
+          {
+            container: "share-result-split",
+            linkInput: "share-link-base",
+            linkCopy: "share-copy-link",
+            keyInput: "share-key",
+            keyCopy: "share-copy-key",
+            expiry: "share-expiry-split",
+          },
+          baseUrl,
+          `#${fragment}`,
+          expiryChoiceText(expiresIn),
+        );
+      } else {
+        showLink(
+          { container: "share-result", input: "share-link", copy: "share-copy", expiry: "share-expiry" },
+          `${baseUrl}#${fragment}`,
+          expiryChoiceText(expiresIn),
+        );
+      }
     } catch (e) {
       panel.hide();
       form.hidden = false;

@@ -18,6 +18,9 @@ type DashboardView struct {
 	MaxRequestBytes int64
 	InboxCount      int // completely received files
 	LinkCount       int // active share and request links
+	// SplitKey is sharing.split_key ("off", "optional" or "always"):
+	// data-split-key, read by dashboard.ts.
+	SplitKey string
 }
 
 // InboxView is the view model of /inbox.

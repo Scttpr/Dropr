@@ -141,6 +141,7 @@ share one browser profile without touching each other's keys
 | `data-default-expiry` | yes | `limits.default_expiry` (`7d` by default), one of the expiry menu's options |
 | `data-owner-id` | yes | the signed-in account's ID (§1.4) |
 | `data-max-request-bytes` | no | `max_bytes` sent when creating a request link: a **ciphertext** budget (the API counts ciphertext, §1.5). The server renders the ciphertext size of one maximal file, `CipherSize(max_file_size)`. If absent the JS falls back to `data-max-file-size`, which is slightly too small for a maximal file. |
+| `data-split-key` | yes | `sharing.split_key`: `off`, `optional` (default) or `always` — how the share result presents the link's access key (see below) |
 
 ### Share files (flow A)
 
@@ -170,6 +171,8 @@ share one browser profile without touching each other's keys
            aria-describedby="max-downloads-hint">   <!-- max = limits.max_downloads, value = limits.default_max_downloads when set -->
     <p id="max-downloads-hint">The link stops working after this many downloads. Leave empty for no limit.</p>
     <!-- under a cap: "…, at most N. Leave empty for D." (D: the default, else the cap) -->
+    <!-- only when data-split-key="optional": -->
+    <label class="check" for="split-key"><input type="checkbox" id="split-key" name="split_key" checked> Send the access key separately (recommended)</label>
     <button type="submit" id="share-submit">Share</button>
     <button type="button" id="share-clear" hidden>Clear the list</button>
   </form>
@@ -190,6 +193,18 @@ share one browser profile without touching each other's keys
     <button type="button" id="share-another">Share more files</button>
   </div>
 
+  <!-- split presentation (data-split-key="always", or "optional" with #split-key ticked) -->
+  <div id="share-result-split" hidden>
+    <label for="share-link-base">Download link</label>
+    <input type="text" id="share-link-base" readonly>
+    <button type="button" id="share-copy-link">Copy link</button>
+    <label for="share-key">Access key</label>
+    <input type="text" id="share-key" readonly>
+    <button type="button" id="share-copy-key">Copy key</button>
+    <p id="share-expiry-split"></p>
+    <button type="button" id="share-another-split">Share more files</button>
+  </div>
+
   <div id="share-error" role="alert" tabindex="-1" hidden></div>
 </section>
 ```
@@ -201,9 +216,13 @@ pre-empt), `drop-zone`, `file-input`
 (`<progress>`), `upload-status`, `share-result`, `share-link` (`<input>`),
 `share-copy` (`<button>`), `share-error`. Optional: `expires-in` (`<select>`;
 default used if absent), `max-downloads`, `upload-file-name`, `upload-cancel`,
-`upload-retry`, `share-expiry`, `share-another`, and the selection:
-`share-submit` (`<button type=submit>`), `share-selection`, `share-files`
-(`<ul>`), `share-summary`, `share-selection-status`, `share-clear`.
+`upload-retry`, `share-expiry`, `share-another`, `split-key` (`<input
+type=checkbox>`; only rendered when `data-split-key="optional"`),
+`share-result-split`, `share-link-base`, `share-copy-link`, `share-key`,
+`share-copy-key`, `share-expiry-split`, `share-another-split`, and the
+selection: `share-submit` (`<button type=submit>`), `share-selection`,
+`share-files` (`<ul>`), `share-summary`, `share-selection-status`,
+`share-clear`.
 
 Behaviour: without `share-submit`, a chosen file is shared at once, one file
 per share. With it, chosen and dropped files are added to the `share-files`
@@ -225,7 +244,12 @@ failing keeps the selection. While uploading, `share-form` is hidden and
 resumes by itself when the browser goes back online). On success
 `share-result` is shown with the link `https://<host>/s/<id>#<key>`, the Copy
 button and "Expires in N …";
-focus moves to the link field. Cancelling or failing deletes the unfinished
+focus moves to the link field. With the split presentation
+(`data-split-key="always"`, or `"optional"` and `split-key` ticked),
+`share-result-split` is shown instead: `share-link-base` holds
+`https://<host>/s/<id>` and `share-key` holds `#<key>` as two separate
+copyable parts, so they can be sent over two channels; the full URL is never
+assembled or copied in one piece. Cancelling or failing deletes the unfinished
 share (`DELETE /api/shares/{id}`).
 
 ### Ask someone to send me a file (flow B)
