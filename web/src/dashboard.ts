@@ -8,6 +8,8 @@
  */
 
 import {
+  FormatError,
+  MAX_LABEL_BYTES,
   b64urlEncode,
   ciphertextSize,
   deriveFileKeys,
@@ -17,6 +19,7 @@ import {
   generateRequestKeyPair,
   partCount,
   sealMeta,
+  sealRequestLabel,
 } from "./crypto/index.ts";
 import { type ExpiresIn, api, isExpiry } from "./lib/api.ts";
 import { Notice, byId, dataInt, el, maybeId, pageRoot, revealJsOnly, warnBeforeUnload } from "./lib/dom.ts";
@@ -54,6 +57,14 @@ function optionalPositiveInt(input: HTMLInputElement | null, max: number): numbe
   if (raw === "") return undefined;
   if (!/^\d{1,6}$/.test(raw) || Number(raw) < 1 || Number(raw) > max) return null; // invalid
   return Number(raw);
+}
+
+/** The trimmed label in input: null when empty, throws when over MAX_LABEL_BYTES UTF-8 bytes. */
+function optionalLabel(input: HTMLInputElement | null): string | null {
+  const raw = input?.value.trim() ?? "";
+  if (raw === "") return null;
+  if (new TextEncoder().encode(raw).length > MAX_LABEL_BYTES) throw new FormatError("label too long");
+  return raw;
 }
 
 /** Local calendar date as `YYYY-MM-DD`. */
@@ -101,6 +112,7 @@ function errorText(e: unknown): unknown {
 function initShare(main: HTMLElement): void {
   const maxSize = dataInt(main, "maxFileSize", 5_000_000_000);
   const defaultExpiry = defaultExpiryOf(main);
+  const requestKeys = requestKeysFor(main);
   const form = byId("share-form", HTMLFormElement);
   const input = byId("file-input", HTMLInputElement);
   const expirySel = maybeId("expires-in", HTMLSelectElement);
@@ -298,6 +310,14 @@ function initShare(main: HTMLElement): void {
       return;
     }
     const expiresIn = expiryFrom(expirySel, defaultExpiry);
+    let label: string | null;
+    try {
+      label = optionalLabel(maybeId("share-label", HTMLInputElement));
+    } catch {
+      notice.error(t.labelTooLong);
+      maybeId("share-label", HTMLInputElement)?.focus();
+      return;
+    }
     busy = true;
     zone.setEnabled(false);
     result.hidden = true;
@@ -330,6 +350,18 @@ function initShare(main: HTMLElement): void {
       });
       await runUploadWithPanel(uploader, panel, pl.name);
       finished = true;
+      if (label !== null && requestKeys.ownerId !== null) {
+        // The label is sealed to a per-share key pair kept in this browser
+        // only: the server stores it opaque (same format as request labels).
+        try {
+          const labelKey = await generateRequestKeyPair();
+          await requestKeys.putShareKey(created.share_id, labelKey);
+          const sealed = await sealRequestLabel(labelKey.publicKey, created.share_id, label);
+          await api.setShareLabel(created.share_id, b64urlEncode(sealed));
+        } catch (e) {
+          notice.error(e);
+        }
+      }
       const fragment = encodeShareFragment(fk);
       const baseUrl = `${location.origin}/s/${created.share_id}`;
       fk.fill(0);
@@ -415,6 +447,14 @@ function initRequest(main: HTMLElement): void {
       return;
     }
     const expiresIn = expiryFrom(maybeId("request-expires-in", HTMLSelectElement), defaultExpiry);
+    let label: string | null;
+    try {
+      label = optionalLabel(maybeId("request-label", HTMLInputElement));
+    } catch {
+      notice.error(t.labelTooLong);
+      maybeId("request-label", HTMLInputElement)?.focus();
+      return;
+    }
     if (submit) submit.disabled = true;
     try {
       notice.status(t.creatingRequest);
@@ -433,6 +473,11 @@ function initRequest(main: HTMLElement): void {
         // (audit 2026-11b L-7).
         if (!(e instanceof KeyIdTakenError)) void api.deleteRequest(request_id).catch(() => undefined);
         throw e;
+      }
+      if (label !== null) {
+        // Sealed to the link's own public key: the server stores it opaque.
+        const sealed = await sealRequestLabel(key.publicKey, request_id, label);
+        await api.setRequestLabel(request_id, b64urlEncode(sealed));
       }
       void requestPersistence();
       // The fragment is the link's own public key, never a server value (FORMAT.md §8.8).

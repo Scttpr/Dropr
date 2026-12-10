@@ -101,13 +101,14 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 }
 
 type shareSummary struct {
-	ID            string `json:"id"`
-	Size          int64  `json:"size"`
-	Parts         int    `json:"parts"`
-	ExpiresAt     int64  `json:"expires_at"`
-	MaxDownloads  *int64 `json:"max_downloads"`
-	DownloadCount int64  `json:"download_count"`
-	CreatedAt     int64  `json:"created_at"`
+	ID            string  `json:"id"`
+	Size          int64   `json:"size"`
+	Parts         int     `json:"parts"`
+	ExpiresAt     int64   `json:"expires_at"`
+	MaxDownloads  *int64  `json:"max_downloads"`
+	DownloadCount int64   `json:"download_count"`
+	LabelMeta     *string `json:"label_meta"`
+	CreatedAt     int64   `json:"created_at"`
 }
 
 func (s *Server) handleListShares(w http.ResponseWriter, r *http.Request) {
@@ -122,10 +123,47 @@ func (s *Server) handleListShares(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]shareSummary, 0, len(shares))
 	for _, sh := range shares {
-		out = append(out, shareSummary{ID: sh.ID, Size: sh.Size, Parts: sh.Parts, ExpiresAt: sh.ExpiresAt.Unix(),
-			MaxDownloads: sh.MaxDownloads, DownloadCount: sh.DownloadCount, CreatedAt: sh.CreatedAt.Unix()})
+		e := shareSummary{ID: sh.ID, Size: sh.Size, Parts: sh.Parts, ExpiresAt: sh.ExpiresAt.Unix(),
+			MaxDownloads: sh.MaxDownloads, DownloadCount: sh.DownloadCount, CreatedAt: sh.CreatedAt.Unix()}
+		if len(sh.LabelMeta) > 0 {
+			l := b64.EncodeToString(sh.LabelMeta)
+			e.LabelMeta = &l
+		}
+		out = append(out, e)
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"shares": out})
+}
+
+// handleSetShareLabel stores the owner's sealed label on one of their share
+// links (same opaque format as request labels).
+func (s *Server) handleSetShareLabel(w http.ResponseWriter, r *http.Request) {
+	sess := apiSession(w, r)
+	if sess == nil {
+		return
+	}
+	id := r.PathValue("id")
+	var body labelRequest
+	if !decode(w, r, &body) {
+		return
+	}
+	label, e := body.validate()
+	if e != nil {
+		httpx.WriteError(w, e)
+		return
+	}
+	if !ids.Valid(id) {
+		httpx.WriteError(w, errNotFound)
+		return
+	}
+	err := s.store.SetShareLabel(r.Context(), sess.UserID(), id, label, s.now())
+	if errors.Is(err, store.ErrNotFound) {
+		httpx.WriteError(w, errNotFound)
+		return
+	} else if err != nil {
+		s.apiError(w, r, "set label", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleDeleteShare revokes a share (complete or still uploading) and

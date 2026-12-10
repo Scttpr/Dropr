@@ -97,13 +97,15 @@ Notation: `||` concat, integers big-endian, `HKDF = HKDF-SHA256`.
   sealed as `AES-256-GCM(MK, nonce = 0x00{12}, aad = "dropr/v1 meta")`,
   stored by the server as opaque base64url `meta` (144, 272 or 528 bytes
   decoded; the API rejects any other length).
-- **Request label** (optional, owner-only note on a request link): UTF-8 ≤ 256 B,
-  zero-padded to 128 or 256 bytes, HPKE-sealed to the link's own public key with
-  `info = "dropr/v1 label " || requestId`, stored as `label_meta = enc || ct`
-  (set after creation with `PUT /api/requests/{id}/label`, since it binds the id).
-  Sealed labels are 176 or 304 bytes and the API accepts only those lengths
-  (the database CHECK still allows 49..512).
-  The API and crypto exist; the pages do not offer a label field yet.
+- **Link label** (optional, owner-only note on a share or request link): UTF-8
+  ≤ 256 B, zero-padded to 128 or 256 bytes, HPKE-sealed with
+  `info = "dropr/v1 label " || linkId`, stored as `label_meta = enc || ct`
+  (set after creation with `PUT /api/{shares,requests}/{id}/label`, since it
+  binds the id). For a request link the seal goes to the link's own public key;
+  for a share link to a per-share X25519 label key pair kept in the owner's
+  browser (IndexedDB, record kind "share"). Sealed labels are 176 or 304 bytes
+  and the API accepts only those lengths (the database CHECK still allows
+  49..512).
 - **HPKE open** needs the recipient public key (`kem_context = enc || pkR`), so
   the API is `hpkeOpen({privateKey, publicKey}, enc, info, aad, ct)`.
 - **Request link key pair**: X25519, one per request link, generated in the
@@ -205,7 +207,7 @@ dashboard.
 |---|---|---|---|
 | POST | `/api/shares` | session | `{size, parts, meta (144, 272 or 528 bytes), expires_in?: one of limits.expiry_choices, max_downloads?: 1..limits.max_downloads (999999 without a cap)}` → 201 `{share_id, upload_id, upload_token}`. `expires_in` defaults to `limits.default_expiry`; a missing `max_downloads` takes `limits.default_max_downloads`, else the cap, else no limit; 429 `rate_limited` at 5000 live shares per owner |
 | DELETE | `/api/shares/{id}` | session (owner) | revoke, complete or still uploading (upload cancelled): delete row + blob → 204 |
-| GET | `/api/shares` | session | → `{"shares": [{id, size, parts, expires_at, max_downloads|null, download_count, created_at}]}` (complete, unexpired) |
+| GET | `/api/shares` | session | → `{"shares": [{id, size, parts, expires_at, max_downloads|null, download_count, label_meta|null, created_at}]}` (complete, unexpired) |
 | POST | `/api/s/{id}/download` | – (rate-limited) | body empty or `{}` → `{token, size, parts, meta}`; 410 `expired` / `exhausted` (count ≥ `max_downloads`); issuing does not count |
 | GET | `/dl/{token}` | token | ciphertext, see "Downloads" |
 
@@ -214,6 +216,7 @@ dashboard.
 |---|---|---|---|
 | POST | `/api/requests` | session | `{expires_in?, max_files: 1..limits.max_request_files (1000 by default), max_bytes, single_use}` → 201 `{request_id}`; client builds link `/r/<id>#<b64url(pubkey)>` from the link's own key pair (§2). `16 ≤ max_bytes ≤ max_files × C(limits.max_file_size)`; 429 `rate_limited` at 5000 live request links per owner; 507 `disk_full` below the disk headroom |
 | PUT | `/api/requests/{id}/label` | session (owner) | `{label_meta}` (b64url, 176 or 304 bytes, HPKE-sealed to the link's public key with `info = "dropr/v1 label " ‖ requestId`, so set after creation) → 204 |
+| PUT | `/api/shares/{id}/label` | session (owner) | same, sealed to the share's label key pair, `info = "dropr/v1 label " ‖ shareId` → 204 |
 | DELETE | `/api/requests/{id}` | session (owner) | revoke: row + every inbox file and blob it received → 204 |
 | GET | `/api/requests` | session | → `{"requests": [{id, expires_at, max_files, max_bytes, single_use, files_received, bytes_received, closed, label_meta|null, created_at}]}` (unexpired) |
 | POST | `/api/r/{id}/files` | – (rate-limited) | `{size, parts, meta, wrapped_key}` → 201 `{upload_id, upload_token}`; 404 unknown, 410 `expired` / `closed`, 409 `link_full`, 413 `too_large` / `quota_exceeded`, 429 `rate_limited` (100 open incomplete uploads per request link, 500 per owner), 507 `disk_full`. The space check runs only after the link is validated (audit 2026-11b M-2) |
@@ -399,7 +402,7 @@ Extends DESIGN.md §8 with the columns the protocol needs:
 users     (id TEXT PK, issuer, subject, display_name, created_at, disabled_at, quota_bytes NULL, access_lost_at NULL)  UNIQUE(issuer, subject)
 sessions  (id_hash BLOB PK, user_id FK, refresh_token_enc BLOB, oidc_sid TEXT, created_at, last_seen_at, revalidated_at)
 blobs     (id TEXT PK, owner_id FK, parts INT, size INT, complete INT, upload_token_hash BLOB, created_at)
-shares    (id TEXT PK, owner_id FK, blob_id FK, size, meta BLOB, expires_at, max_downloads NULL, download_count, created_at)
+shares    (id TEXT PK, owner_id FK, blob_id FK, size, meta BLOB, expires_at, max_downloads NULL, download_count, label_meta BLOB(49..512) NULL, created_at)
 requests  (id TEXT PK, owner_id FK, expires_at, max_files, max_bytes, single_use, files_received, bytes_received, created_at, label_meta BLOB(49..512) NULL, closed_at NULL)
 inbox     (id TEXT PK, request_id FK, owner_id FK, blob_id FK, size, meta BLOB, wrapped_key BLOB(80), created_at /*finalize time*/)
 dl_tokens (token_hash BLOB PK, blob_id FK, share_id NULL, expires_at /*sliding*/, counted INT, served_bytes INT, created_at)
@@ -413,7 +416,8 @@ Migrations: `0001_init.sql` (the tables above without the additions),
 `user_keys`, `webauthn_ceremonies`, `passkey_grants`,
 `users.webauthn_handle`, `sessions.unlocked_at`, `sessions.rotated_from`; deletes every request link
 and received file, whose keys were wrapped by the dropped passkeys and are
-unrecoverable; the orphan sweep then removes their blob files).
+unrecoverable; the orphan sweep then removes their blob files),
+`0005_share_labels.sql` (`shares.label_meta`).
 `blobs.id` is the `upload_id` of the API. Every owner-scoped query filters on
 the session's `owner_id`; other owners' objects answer 404. Deleting a blob
 row cascades to its share or inbox row and download tokens; blob files are

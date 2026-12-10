@@ -17,6 +17,11 @@
         <p id="share-summary" class="selection-summary"></p>
       </div>
       <p id="share-selection-status" class="visually-hidden" role="status" aria-live="polite"></p>
+      <div class="field">
+        <label for="share-label">{{t "Title or description of the link"}} <span class="optional">{{t "(optional)"}}</span></label>
+        <input type="text" id="share-label" name="label" maxlength="256" autocomplete="off" placeholder="{{t "e.g. Invoices for March"}}" aria-describedby="share-label-hint">
+        <p id="share-label-hint" class="hint">{{t "Only you can read it: it is encrypted in your browser and stored sealed."}}</p>
+      </div>
       <div class="field-row">
         <div class="field">
           <label for="expires-in">{{t "Link expires after"}}</label>
@@ -93,6 +98,11 @@
     <h2 id="request-heading">{{t "Receive a file"}}</h2>
     <p class="muted">{{t "Create a link that lets someone send you files, even without an account. Only you can open them, in this browser."}}</p>
     <form id="request-form" class="stack" data-js-only hidden novalidate>
+      <div class="field">
+        <label for="request-label">{{t "Title or description of the link"}} <span class="optional">{{t "(optional)"}}</span></label>
+        <input type="text" id="request-label" name="label" maxlength="256" autocomplete="off" placeholder="{{t "e.g. Invoices for March"}}" aria-describedby="request-label-hint">
+        <p id="request-label-hint" class="hint">{{t "Only you can read it: it is encrypted in your browser and stored sealed."}}</p>
+      </div>
       <div class="field-row">
         <div class="field">
           <label for="request-expires-in">{{t "Link expires after"}}</label>

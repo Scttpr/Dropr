@@ -12,7 +12,7 @@
  * @module
  */
 
-import { TAG_SIZE, encodeRequestFragment, plaintextSize } from "./crypto/index.ts";
+import { TAG_SIZE, b64urlDecode, encodeRequestFragment, openRequestLabel, plaintextSize } from "./crypto/index.ts";
 import { type RequestSummary, type ShareSummary, api } from "./lib/api.ts";
 import { Notice, byId, copyText, el, focusTo, pageRoot, revealJsOnly } from "./lib/dom.ts";
 import { formatBytes, formatDate, formatExpiry } from "./lib/format.ts";
@@ -72,11 +72,12 @@ function init(main: HTMLElement): void {
     return el("span", { class: "muted state", text, attrs: { title: hint } });
   }
 
-  function shareRow(s: ShareSummary): HTMLTableRowElement {
+  function shareRow(s: ShareSummary, labelText: string | null): HTMLTableRowElement {
     const label = t.shareLinkLabel(formatDate(s.created_at));
     const exhausted = s.max_downloads !== null && s.download_count >= s.max_downloads;
     const tr = el("tr", { attrs: { "data-share-id": s.id } });
     tr.append(
+      el("td", { class: "label", text: labelText ?? "" }),
       el("td", { class: "size", text: size(s.size) }),
       el("td", { class: "date", text: formatDate(s.created_at) }),
       el("td", { class: "expiry", text: formatExpiry(s.expires_at) }),
@@ -90,7 +91,14 @@ function init(main: HTMLElement): void {
       el(
         "td",
         { class: "actions" },
-        revokeButton({ label, confirm: t.confirmRevokeShare, done: t.shareRevoked }, () => api.deleteShare(s.id), tr),
+        revokeButton(
+          { label, confirm: t.confirmRevokeShare, done: t.shareRevoked },
+          async () => {
+            await api.deleteShare(s.id);
+            await requestKeys.delete(s.id).catch(() => undefined);
+          },
+          tr,
+        ),
       ),
     );
     return tr;
@@ -114,12 +122,13 @@ function init(main: HTMLElement): void {
     await requestKeys.delete(id).catch(() => undefined);
   }
 
-  function requestRow(r: RequestSummary, key: RequestKeyRecord | undefined): HTMLTableRowElement {
+  function requestRow(r: RequestSummary, key: RequestKeyRecord | undefined, labelText: string | null): HTMLTableRowElement {
     const label = t.requestLinkLabel(formatDate(r.created_at));
     // Same test as the server's uploader page: no room left for one more (empty) file.
     const closed = r.closed || r.files_received >= r.max_files || r.max_bytes - r.bytes_received < TAG_SIZE;
     const tr = el("tr", { attrs: { "data-request-id": r.id } });
     tr.append(
+      el("td", { class: "label", text: labelText ?? "" }),
       el("td", { class: "date", text: formatDate(r.created_at) }),
       el("td", { class: "expiry", text: formatExpiry(r.expires_at) }),
       el(
@@ -141,6 +150,25 @@ function init(main: HTMLElement): void {
     return tr;
   }
 
+  /** Decrypt the sealed labels of links this browser holds a key for; null when unreadable or absent. */
+  async function labelTexts(
+    links: readonly { id: string; label_meta: string | null }[],
+    keys: Map<string, RequestKeyRecord>,
+  ): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>();
+    for (const l of links) {
+      if (l.label_meta === null) continue;
+      const key = keys.get(l.id);
+      if (key === undefined) continue;
+      try {
+        out.set(l.id, await openRequestLabel(key, l.id, b64urlDecode(l.label_meta)));
+      } catch {
+        out.set(l.id, null); // unreadable here (wrong key or tampered): show it as absent
+      }
+    }
+    return out;
+  }
+
   async function load(): Promise<void> {
     notice.status(t.loadingLinks);
     try {
@@ -151,10 +179,16 @@ function init(main: HTMLElement): void {
         notice.error(e, false);
         return new Map<string, RequestKeyRecord>();
       });
-      byId("shares-list").replaceChildren(...shares.map(shareRow));
+      const shareKeys = await requestKeys.pruneShareKeys(shares.map((s) => s.id), listedAt).catch((e: unknown) => {
+        notice.error(e, false);
+        return new Map<string, RequestKeyRecord>();
+      });
+      const shareLabels = await labelTexts(shares, shareKeys);
+      const requestLabels = await labelTexts(requests, keys);
+      byId("shares-list").replaceChildren(...shares.map((s) => shareRow(s, shareLabels.get(s.id) ?? null)));
       byId("shares-table").hidden = shares.length === 0;
       byId("shares-empty").hidden = shares.length !== 0;
-      byId("requests-list").replaceChildren(...requests.map((r) => requestRow(r, keys.get(r.id))));
+      byId("requests-list").replaceChildren(...requests.map((r) => requestRow(r, keys.get(r.id), requestLabels.get(r.id) ?? null)));
       byId("requests-table").hidden = requests.length === 0;
       byId("requests-empty").hidden = requests.length !== 0;
       notice.status(t.linksSummary(shares.length, requests.length));

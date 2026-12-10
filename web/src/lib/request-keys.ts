@@ -36,14 +36,19 @@ const STORE = "request-keys";
 /** Records created less than this long before a listing are never pruned by it (clock skew, slow responses). */
 const PRUNE_GRACE_S = 60;
 
-/** One request link's key pair, as stored. */
+/** What a stored key pair opens: a request link's files, or a share link's label. */
+export type LinkKind = "request" | "share";
+
+/** One link's key pair, as stored. */
 export interface RequestKeyRecord extends RequestKeyPair {
-  /** Request ID (the key path). */
+  /** Link ID (the key path). */
   readonly id: string;
   /** The owning account (`users.id`); one browser profile may hold several. */
   readonly ownerId: string;
   /** When the record was stored, Unix seconds (this browser's clock). */
   readonly createdAt: number;
+  /** Present on records written since share labels exist; absent means "request". */
+  readonly kind?: LinkKind;
 }
 
 /** The storage operations the store needs. Values read back are checked, not trusted. */
@@ -90,8 +95,14 @@ function isRecord(x: unknown): x is RequestKeyRecord {
     r["privateKey"] instanceof CryptoKey &&
     r["publicKey"] instanceof Uint8Array &&
     r["publicKey"].length === 32 &&
-    typeof r["createdAt"] === "number"
+    typeof r["createdAt"] === "number" &&
+    (r["kind"] === undefined || r["kind"] === "request" || r["kind"] === "share")
   );
+}
+
+/** The record's kind: records written before share labels existed are request keys. */
+function kindOf(r: RequestKeyRecord): LinkKind {
+  return r.kind ?? "request";
 }
 
 /**
@@ -132,10 +143,22 @@ export class RequestKeyStore {
    * any record has this ID, rejects with a {@link KeyIdTakenError}.
    */
   put(id: string, pair: RequestKeyPair, createdAt = nowSeconds()): Promise<void> {
+    return this.putKind(id, "request", pair, createdAt);
+  }
+
+  /**
+   * Store the label key pair of share `id` for this owner. Never overwrites,
+   * like {@link put}.
+   */
+  putShareKey(id: string, pair: RequestKeyPair, createdAt = nowSeconds()): Promise<void> {
+    return this.putKind(id, "share", pair, createdAt);
+  }
+
+  private putKind(id: string, kind: LinkKind, pair: RequestKeyPair, createdAt: number): Promise<void> {
     return this.run(async (b) => {
       const ownerId = this.ownerId as string; // checked by run()
       try {
-        await b.add({ id, privateKey: pair.privateKey, publicKey: pair.publicKey, ownerId, createdAt });
+        await b.add({ id, kind, privateKey: pair.privateKey, publicKey: pair.publicKey, ownerId, createdAt });
       } catch (e) {
         if (e instanceof DOMException && e.name === "ConstraintError") throw new KeyIdTakenError(e);
         throw e;
@@ -147,7 +170,15 @@ export class RequestKeyStore {
   get(id: string): Promise<RequestKeyRecord | null> {
     return this.run(async (b) => {
       const r = await b.get(id);
-      return this.mine(r) ? r : null;
+      return this.mine(r) && kindOf(r) === "request" ? r : null;
+    });
+  }
+
+  /** This owner's label key record of share `id`, or `null` if this browser has none. */
+  shareKey(id: string): Promise<RequestKeyRecord | null> {
+    return this.run(async (b) => {
+      const r = await b.get(id);
+      return this.mine(r) && kindOf(r) === "share" ? r : null;
     });
   }
 
@@ -172,12 +203,24 @@ export class RequestKeyStore {
    * @returns this owner's records kept, by request ID.
    */
   prune(keepIds: Iterable<string>, listedAt: number): Promise<Map<string, RequestKeyRecord>> {
+    return this.pruneKind("request", keepIds, listedAt);
+  }
+
+  /**
+   * Same as {@link prune}, for share label keys: drops the records of shares
+   * the server no longer lists.
+   */
+  pruneShareKeys(keepIds: Iterable<string>, listedAt: number): Promise<Map<string, RequestKeyRecord>> {
+    return this.pruneKind("share", keepIds, listedAt);
+  }
+
+  private pruneKind(kind: LinkKind, keepIds: Iterable<string>, listedAt: number): Promise<Map<string, RequestKeyRecord>> {
     const keep = new Set(keepIds);
     return this.run(async (b) => {
       const kept = new Map<string, RequestKeyRecord>();
       const drop: string[] = [];
       for (const r of await b.getAll()) {
-        if (!this.mine(r)) continue;
+        if (!this.mine(r) || kindOf(r) !== kind) continue;
         if (keep.has(r.id) || r.createdAt > listedAt - PRUNE_GRACE_S) kept.set(r.id, r);
         else drop.push(r.id);
       }

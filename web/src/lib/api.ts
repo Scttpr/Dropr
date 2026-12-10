@@ -134,6 +134,8 @@ export interface ShareSummary {
   readonly expires_at: number;
   readonly max_downloads: number | null;
   readonly download_count: number;
+  /** HPKE-sealed label, base64url, or null when the link has none. */
+  readonly label_meta: string | null;
   readonly created_at: number;
 }
 export interface RequestSummary {
@@ -146,6 +148,8 @@ export interface RequestSummary {
   readonly bytes_received: number;
   /** A single-use link that received its file. */
   readonly closed: boolean;
+  /** HPKE-sealed label, base64url, or null when the link has none. */
+  readonly label_meta: string | null;
   readonly created_at: number;
 }
 export interface InboxEntry {
@@ -212,6 +216,11 @@ function int(o: Record<string, unknown>, k: string): number {
 function intOrNull(o: Record<string, unknown>, k: string): number | null {
   return o[k] === null || o[k] === undefined ? null : int(o, k);
 }
+/** A base64url string field, or null when absent/null. */
+function strOrNull(o: Record<string, unknown>, k: string): string | null {
+  const v = o[k];
+  return v === null || v === undefined ? null : str(o, k);
+}
 function bool(o: Record<string, unknown>, k: string): boolean {
   const v = o[k];
   if (typeof v !== "boolean") throw bad(k);
@@ -232,6 +241,7 @@ export function parseShareSummary(x: unknown): ShareSummary {
     expires_at: int(o, "expires_at"),
     max_downloads: intOrNull(o, "max_downloads"),
     download_count: int(o, "download_count"),
+    label_meta: strOrNull(o, "label_meta"),
     created_at: int(o, "created_at"),
   };
 }
@@ -246,6 +256,7 @@ export function parseRequestSummary(x: unknown): RequestSummary {
     files_received: int(o, "files_received"),
     bytes_received: o["bytes_received"] === undefined ? 0 : int(o, "bytes_received"),
     closed: o["closed"] === undefined ? false : bool(o, "closed"),
+    label_meta: strOrNull(o, "label_meta"),
     created_at: int(o, "created_at"),
   };
 }
@@ -393,6 +404,10 @@ export class Api {
   async deleteShare(id: string, o: CallOptions = {}): Promise<void> {
     await this.json({ ...o, method: "DELETE", path: `/api/shares/${seg(id)}` });
   }
+  /** Sealed label (`label_meta`, base64url) for one of the owner's share links. */
+  async setShareLabel(id: string, labelMeta: string, o: CallOptions = {}): Promise<void> {
+    await this.json({ ...o, method: "PUT", path: `/api/shares/${seg(id)}/label`, json: { label_meta: labelMeta } });
+  }
   async listShares(o: CallOptions = {}): Promise<ShareSummary[]> {
     return list(await this.json({ ...o, method: "GET", path: "/api/shares" }), "shares").map(parseShareSummary);
   }
@@ -410,6 +425,10 @@ export class Api {
   }
   async deleteRequest(id: string, o: CallOptions = {}): Promise<void> {
     await this.json({ ...o, method: "DELETE", path: `/api/requests/${seg(id)}` });
+  }
+  /** Sealed label (`label_meta`, base64url) for one of the owner's request links. */
+  async setRequestLabel(id: string, labelMeta: string, o: CallOptions = {}): Promise<void> {
+    await this.json({ ...o, method: "PUT", path: `/api/requests/${seg(id)}/label`, json: { label_meta: labelMeta } });
   }
   async listRequests(o: CallOptions = {}): Promise<RequestSummary[]> {
     return list(await this.json({ ...o, method: "GET", path: "/api/requests" }), "requests").map(parseRequestSummary);

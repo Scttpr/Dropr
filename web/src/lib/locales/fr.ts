@@ -203,6 +203,7 @@ export const fr: Messages = {
   otherBrowserHint: `Ce lien a été créé dans un autre navigateur${nb}: copiez-le depuis celui-ci.`,
   requestCopied: "Lien de dépôt copié.",
   copyFailed: "Impossible de copier le lien dans le presse-papiers.",
+  labelTooLong: "Le titre est trop long (256 caractères maximum).",
   loadingLinks: "Chargement de vos liens…",
   linksSummary: (shares, requests) =>
     `${shares} ${p(shares, "lien de partage", "liens de partage")}, ${requests} ${p(requests, "lien de dépôt", "liens de dépôt")}.`,

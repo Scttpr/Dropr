@@ -190,6 +190,21 @@ func TestShareFlow(t *testing.T) {
 	if !strings.Contains(string(b), `"id":"`+u.ShareID+`"`) || !strings.Contains(string(b), `"max_downloads":2`) {
 		t.Errorf("list: %s", b)
 	}
+
+	// Owner-only sealed label: stored opaque, listed back, rejected when unpadded.
+	if _, b := e.api(http.MethodGet, "/api/shares", nil, nil); strings.Contains(string(b), "label_meta\":\"") {
+		t.Errorf("label listed before set: %s", b)
+	}
+	label := b64t.EncodeToString(randBytes(minLabel))
+	if resp, b := e.api(http.MethodPut, "/api/shares/"+u.ShareID+"/label", map[string]any{"label_meta": label}, nil); resp.StatusCode != http.StatusNoContent {
+		t.Errorf("set label: %d %s", resp.StatusCode, b)
+	}
+	if _, b := e.api(http.MethodGet, "/api/shares", nil, nil); !strings.Contains(string(b), `"label_meta":"`+label+`"`) {
+		t.Errorf("label not listed: %s", b)
+	}
+	if resp, _ := e.api(http.MethodPut, "/api/shares/"+u.ShareID+"/label", map[string]any{"label_meta": b64t.EncodeToString(randBytes(100))}, nil); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("unpadded label accepted: %d", resp.StatusCode)
+	}
 	resp, page := e.do(http.MethodGet, "/s/"+u.ShareID, nil)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(page, `data-share-id="`+u.ShareID+`"`) || !strings.Contains(page, `data-expires-at="`) {
 		t.Errorf("share page: %d", resp.StatusCode)
@@ -576,6 +591,9 @@ func TestOwnerIsolation(t *testing.T) {
 	}
 	if resp, _ := e.apiWith(bob, http.MethodPut, "/api/requests/"+reqID+"/label", map[string]any{"label_meta": b64t.EncodeToString(randBytes(minLabel))}, nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("bob label: %d", resp.StatusCode)
+	}
+	if resp, _ := e.apiWith(bob, http.MethodPut, "/api/shares/"+share.ShareID+"/label", map[string]any{"label_meta": b64t.EncodeToString(randBytes(minLabel))}, nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("bob share label: %d", resp.StatusCode)
 	}
 	for _, p := range []string{"/api/shares", "/api/requests", "/api/inbox"} {
 		if _, b := e.apiWith(bob, http.MethodGet, p, nil, nil); strings.Contains(string(b), `"id"`) {
