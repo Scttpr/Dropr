@@ -159,6 +159,8 @@ share one browser profile without touching each other's keys
       <p id="share-summary"></p>
     </div>
     <p id="share-selection-status" class="visually-hidden" role="status" aria-live="polite"></p>
+    <label for="share-label">Title or description of the link (optional)</label>
+    <input type="text" id="share-label" name="label" maxlength="256" autocomplete="off">   <!-- optional, sealed E2E after the upload -->
     <label for="expires-in">Link expires after</label>
     <select id="expires-in" name="expires_in">   <!-- one option per limits.expiry_choices -->
       <option value="1h">1 hour</option>
@@ -260,6 +262,8 @@ share (`DELETE /api/shares/{id}`).
   <p class="muted">Create a link that lets someone send you files, even without an account.
      Only you can open them, in this browser.</p>
   <form id="request-form" data-js-only hidden novalidate>   <!-- the module validates and reports in request-error -->
+    <label for="request-label">Title or description of the link (optional)</label>
+    <input type="text" id="request-label" name="label" maxlength="256" autocomplete="off">   <!-- optional, sealed to the link's key after creation -->
     <label for="request-expires-in">Link expires after</label>
     <select id="request-expires-in">…same options…</select>
     <label for="request-max-files">Maximum number of files</label>
@@ -395,7 +399,7 @@ from `GET /api/shares` and `GET /api/requests`.
   <section aria-labelledby="shares-heading">
     <h2 id="shares-heading">Share links</h2>
     <table id="shares-table" hidden>
-      <thead><tr><th scope="col">Size</th><th scope="col">Created</th><th scope="col">Expires</th>
+      <thead><tr><th scope="col">Title</th><th scope="col">Size</th><th scope="col">Created</th><th scope="col">Expires</th>
         <th scope="col">Downloads</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
       <tbody id="shares-list"></tbody>
     </table>
@@ -407,7 +411,7 @@ from `GET /api/shares` and `GET /api/requests`.
     <p id="requests-note" class="muted">A request link can be copied, and its files
        opened, only in the browser that created it.</p>
     <table id="requests-table" hidden>
-      <thead><tr><th scope="col">Created</th><th scope="col">Expires</th><th scope="col">Files received</th>
+      <thead><tr><th scope="col">Title</th><th scope="col">Created</th><th scope="col">Expires</th><th scope="col">Files received</th>
         <th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
       <tbody id="requests-list"></tbody>
     </table>

@@ -94,6 +94,9 @@ type Share struct {
 	DownloadCount int64
 	CreatedAt     time.Time
 	Complete      bool
+	// LabelMeta is the owner's sealed label on the link (176 or 304 bytes),
+	// nil when unset.
+	LabelMeta []byte
 	// OwnerActive is false once the owner is disabled or lost access: the
 	// link is then served as expired (audit 2026-11b L-2).
 	OwnerActive bool
@@ -213,7 +216,7 @@ func (s *Store) CreateShare(ctx context.Context, n *NewShare, now time.Time) (sh
 	return shareID, blobID, nil
 }
 
-const shareCols = `s.id, s.owner_id, s.blob_id, s.size, b.parts, s.meta, s.expires_at, s.max_downloads, s.download_count, s.created_at, b.complete,
+const shareCols = `s.id, s.owner_id, s.blob_id, s.size, b.parts, s.meta, s.expires_at, s.max_downloads, s.download_count, s.created_at, b.complete, s.label_meta,
 	(SELECT ` + ownerActive + ` FROM users u WHERE u.id = s.owner_id)`
 
 func scanShare(r scanner) (*Share, error) {
@@ -221,11 +224,13 @@ func scanShare(r scanner) (*Share, error) {
 		sh               Share
 		expires, created int64
 		maxDL            sql.NullInt64
+		label            []byte
 	)
 	if err := r.Scan(&sh.ID, &sh.OwnerID, &sh.BlobID, &sh.Size, &sh.Parts, &sh.Meta, &expires, &maxDL,
-		&sh.DownloadCount, &created, &sh.Complete, &sh.OwnerActive); err != nil {
+		&sh.DownloadCount, &created, &sh.Complete, &label, &sh.OwnerActive); err != nil {
 		return nil, notFound(err)
 	}
+	sh.LabelMeta = label
 	sh.ExpiresAt = fromUnix(expires)
 	sh.CreatedAt = fromUnix(created)
 	if maxDL.Valid {
@@ -261,6 +266,16 @@ func (s *Store) SharesByOwner(ctx context.Context, ownerID string, now time.Time
 		out = append(out, sh)
 	}
 	return out, rows.Err()
+}
+
+// SetShareLabel stores the owner's sealed label on one of their share links.
+func (s *Store) SetShareLabel(ctx context.Context, ownerID, id string, label []byte, now time.Time) error {
+	res, err := s.db.W.ExecContext(ctx, `UPDATE shares SET label_meta = ? WHERE id = ? AND owner_id = ? AND expires_at > ?`,
+		label, id, ownerID, unix(now))
+	if err != nil {
+		return err
+	}
+	return requireOne(res)
 }
 
 // DeleteShare revokes one of the owner's shares, complete or not, deleting

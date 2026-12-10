@@ -168,6 +168,7 @@ export const en = {
   otherBrowserHint: "This link was created in another browser: copy it from there.",
   requestCopied: "Request link copied.",
   copyFailed: "Could not copy the link to the clipboard.",
+  labelTooLong: "The title is too long (256 characters at most).",
   loadingLinks: "Loading your links…",
   linksSummary: (shares: number, requests: number): string =>
     `${shares} share link${shares === 1 ? "" : "s"}, ${requests} request link${requests === 1 ? "" : "s"}.`,

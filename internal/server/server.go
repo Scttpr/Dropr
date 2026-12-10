@@ -301,6 +301,7 @@ func (s *Server) routes() *http.ServeMux {
 	s.handle(mux, "POST /api/shares", s.handleCreateShare, withSession(), withOwnerLimit())
 	s.handle(mux, "GET /api/shares", s.handleListShares, withSession())
 	s.handle(mux, "DELETE /api/shares/{id}", s.handleDeleteShare, withSession(), withOwnerLimit())
+	s.handle(mux, "PUT /api/shares/{id}/label", s.handleSetShareLabel, withSession(), withOwnerLimit())
 	s.handle(mux, "POST /api/s/{id}/download", s.handleShareDownload, withLimiter(s.linkRL))
 
 	// Requests (flow B) and the inbox.
