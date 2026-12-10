@@ -40,6 +40,11 @@ default_expiry = "7d"              # one of expiry_choices
 # default_theme    = "light"       # "light", "dark" or "system"
 # default_language = "en"          # "en" or "fr"
 
+# [sharing]                        # how share links show their access key
+# split_key = "optional"           # "optional": a tick box offers sending the key separately
+#                                  # "always": link and key are always shown as two parts
+#                                  # "off":    one copyable link, key included
+
 [oidc]
 issuer          = "https://login.microsoftonline.com/<tenant-id>/v2.0"
 client_id       = "<application-id>"

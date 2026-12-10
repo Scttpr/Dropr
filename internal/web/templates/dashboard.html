@@ -1,6 +1,6 @@
 {{define "title"}}{{.Brand.Name}}{{end}}
 {{define "main"}}{{with .View}}
-<main id="main" class="site-main" data-page="dashboard" data-owner-id="{{$.User.ID}}" data-max-file-size="{{.MaxFileSize}}" data-default-expiry="{{.DefaultExpiry}}" data-max-request-bytes="{{.MaxRequestBytes}}">
+<main id="main" class="site-main" data-page="dashboard" data-owner-id="{{$.User.ID}}" data-max-file-size="{{.MaxFileSize}}" data-default-expiry="{{.DefaultExpiry}}" data-max-request-bytes="{{.MaxRequestBytes}}" data-split-key="{{.SplitKey}}">
   <h1 class="visually-hidden">{{$.Brand.Name}}</h1>
 
   <section class="card card-share" aria-labelledby="share-heading">
@@ -28,6 +28,12 @@
           <p id="max-downloads-hint" class="hint">{{if .MaxDownloads}}{{t "The link stops working after this many downloads, at most %d. Leave empty for %d." .MaxDownloads .EmptyDownloads}}{{else}}{{t "The link stops working after this many downloads. Leave empty for no limit."}}{{end}}</p>
         </div>
       </div>
+      {{if eq .SplitKey "optional"}}
+      <div class="field">
+        <label class="check" for="split-key"><input type="checkbox" id="split-key" name="split_key" checked> {{t "Send the access key separately (recommended)"}}</label>
+        <p class="hint">{{t "You will get a link and a key: send them by two different channels (for example the link by email and the key by text message). Someone who only receives the link cannot download anything."}}</p>
+      </div>
+      {{end}}
       <div class="button-row">
         <button type="submit" id="share-submit" class="button button-primary button-large">{{t "Share"}}</button>
         <button type="button" id="share-clear" class="button" hidden>{{t "Clear the list"}}</button>
@@ -54,6 +60,28 @@
         <p id="share-expiry" class="muted"></p>
         <p class="hint">{{t "Anyone with this link can download the file. The key is in the part after “#” and never reaches the server."}}</p>
         <button type="button" id="share-another" class="button">{{t "Share more files"}}</button>
+      </div>
+    </div>
+
+    <div id="share-result-split" class="link-result" hidden>
+      <div class="link-main">
+        <div class="field">
+          <label for="share-link-base">{{t "Download link"}}</label>
+          <div class="link-box">
+            <input type="text" id="share-link-base" class="link-input" readonly>
+            <button type="button" id="share-copy-link" class="button button-primary">{{t "Copy link"}}</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="share-key">{{t "Access key"}}</label>
+          <div class="link-box">
+            <input type="text" id="share-key" class="link-input" readonly>
+            <button type="button" id="share-copy-key" class="button">{{t "Copy key"}}</button>
+          </div>
+        </div>
+        <p id="share-expiry-split" class="muted"></p>
+        <p class="hint">{{t "Send the link and the key by two different channels (for example the link by email and the key by text message). The key never reaches the server, and someone who only receives the link cannot download anything."}}</p>
+        <button type="button" id="share-another-split" class="button">{{t "Share more files"}}</button>
       </div>
     </div>
 

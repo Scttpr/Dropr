@@ -465,6 +465,7 @@ Additional keys (all optional; unknown keys are rejected):
 | `limits.max_request_files` | `1000` | cap on a request link's `max_files`, 1–1000 (the form starts at min(10, cap)) |
 | `ui.default_theme` | `"light"` | theme of visitors who picked none: `light`, `dark` or `system` (follow the device) |
 | `ui.default_language` | `"en"` | language of visitors whose browser asks for no supported one: `en` or `fr` |
+| `sharing.split_key` | `"optional"` | how the share result presents the link's access key: `optional` (a ticked-by-default check box offers sending the key separately), `always` (always two separate parts), `off` (one copyable link, key included). The key is the URL fragment, which never reaches the server; split over two channels, a leaked link alone is useless |
 | `limits.disk_headroom` | auto | free space that must remain after accepting an upload (and the remaining bytes of uploads in progress); auto = max(1 GiB, 5 % of the file system) |
 | `limits.max_transfers` | `512` | concurrent part uploads + downloads, instance-wide |
 | `limits.max_transfers_per_ip` | `32` | the same per client address (IPv6 per /56); ≤ `max_transfers` |

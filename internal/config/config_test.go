@@ -120,6 +120,14 @@ func TestProductionDefaults(t *testing.T) {
 	if c, err := Parse([]byte(f.prod("auto_login = true"))); err != nil || !c.AutoLogin {
 		t.Errorf("auto_login = true: %v", err)
 	}
+	if c.Sharing.SplitKey != SplitKeyOptional {
+		t.Errorf("split_key default %q", c.Sharing.SplitKey)
+	}
+	for _, m := range []string{SplitKeyOff, SplitKeyOptional, SplitKeyAlways} {
+		if c, err := Parse([]byte(f.prod("[sharing]\nsplit_key = \"" + m + "\""))); err != nil || c.Sharing.SplitKey != m {
+			t.Errorf("split_key = %s: %v", m, err)
+		}
+	}
 }
 
 func TestDevConfig(t *testing.T) {
@@ -166,6 +174,7 @@ func TestRefusals(t *testing.T) {
 		"public url path":      {strings.Replace(base, "drop.example.com", "drop.example.com/sub", 1), "must not contain a path"},
 		"trusted proxy acme":   {f.prod(`trusted_proxies = ["10.0.0.0/8"]`), "only valid with tls"},
 		"bad cidr":             {f.prod(`tls = "proxy"` + "\n" + `trusted_proxies = ["10.0.0.0/33"]`), "invalid CIDR"},
+		"bad split_key":        {f.prod("[sharing]\nsplit_key = \"sometimes\""), "sharing.split_key must be"},
 		"unix in acme":         {f.prod(`listen = "unix:/run/d.sock"`), "unix: listen socket"},
 		"secret in prod":       {strings.Replace(base, `client_key_file = "`+f.keyCert+`"`, `client_auth = "client_secret"`+"\n"+`client_secret_file = "`+f.secret+`"`, 1), "only allowed in dev mode"},
 		"common issuer":        {strings.Replace(base, "11111111-2222-3333-4444-555555555555/v2.0", "common/v2.0", 1), "multi-tenant"},

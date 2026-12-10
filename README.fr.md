@@ -29,7 +29,8 @@ défaut.
 * **Le serveur ne voit jamais le contenu en clair.** Les fichiers et leurs noms
   sont chiffrés dans le navigateur (AES-256-GCM STREAM, WebCrypto uniquement).
   La clé d'un lien de partage est dans le fragment de l'URL, que les navigateurs
-  n'envoient jamais au serveur.
+  n'envoient jamais au serveur. Elle peut être affichée et envoyée séparément
+  du lien (par un autre canal) : un lien divulgué seul ne sert alors à rien.
 * **Les liens de demande utilisent HPKE** (RFC 9180, X25519) avec une paire de
   clés par lien, générée dans le navigateur du propriétaire. La clé privée y
   reste, non exportable. Des identifiants de connexion volés n'ouvrent pas la

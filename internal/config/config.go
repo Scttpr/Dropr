@@ -125,6 +125,7 @@ type Config struct {
 	OIDC     OIDC     `toml:"oidc"`
 	Branding Branding `toml:"branding"`
 	UI       UI       `toml:"ui"`
+	Sharing  Sharing  `toml:"sharing"`
 
 	// Derived.
 	Public         *url.URL       `toml:"-"` // parsed public_url, no trailing slash
@@ -135,6 +136,24 @@ type Config struct {
 	SessionIdle    time.Duration  `toml:"-"`
 	SessionLife    time.Duration  `toml:"-"`
 	Warnings       []string       `toml:"-"` // non-fatal findings for the operator
+}
+
+// Split-key presentation modes of sharing.split_key.
+const (
+	// SplitKeyOff shows one copyable link including its key (the classic URL).
+	SplitKeyOff = "off"
+	// SplitKeyOptional lets the uploader tick "send the key separately".
+	SplitKeyOptional = "optional"
+	// SplitKeyAlways always shows the link and its key as two separate parts.
+	SplitKeyAlways = "always"
+)
+
+// Sharing holds how share links present their key to the owner.
+type Sharing struct {
+	// SplitKey is "optional" (default), "always" or "off": whether the
+	// share result offers the link and its access key as two parts, so they
+	// can be sent over two channels (a leaked link alone is then useless).
+	SplitKey string `toml:"split_key"`
 }
 
 // UI holds the display defaults a visitor sees until they pick their own.
@@ -284,6 +303,7 @@ func (c *Config) applyDefaults() {
 	def(&c.SessionMaxAge, "8h")
 	def(&c.UI.DefaultTheme, ThemeLight)
 	def(&c.UI.DefaultLanguage, "en")
+	def(&c.Sharing.SplitKey, SplitKeyOptional)
 	def(&c.LogLevel, "info")
 	def(&c.Limits.MaxFileSize, "5GB")
 	def(&c.Limits.UserQuota, "50GB")
@@ -414,6 +434,7 @@ func (c *Config) validate() error {
 	}
 	c.validateSession(fail)
 	c.validateUI(fail)
+	c.validateSharing(fail)
 
 	c.validateLimits(fail)
 	c.validateOIDC(fail)
@@ -549,6 +570,14 @@ func (c *Config) validateUI(fail func(string, ...any)) {
 			names[i] = strconv.Quote(string(l))
 		}
 		fail("ui.default_language must be one of %s", strings.Join(names, ", "))
+	}
+}
+
+func (c *Config) validateSharing(fail func(string, ...any)) {
+	switch c.Sharing.SplitKey {
+	case SplitKeyOff, SplitKeyOptional, SplitKeyAlways:
+	default:
+		fail("sharing.split_key must be %q, %q or %q", SplitKeyOff, SplitKeyOptional, SplitKeyAlways)
 	}
 }
 
