@@ -18,7 +18,7 @@
       # Go toolchain, pinned to the go.mod release line rather than following
       # nixpkgs' default `go`, so a flake.lock bump never silently moves the
       # build to a new major Go. Bump it together with the `go` line in go.mod.
-      goFor = pkgs: pkgs.go_1_26;
+      goFor = pkgs: pkgs.go_1_27;
 
       # Only what each build needs, so editing docs/ or dev/ never rebuilds.
       webFiles = lib.fileset.unions [
