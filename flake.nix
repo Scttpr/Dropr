@@ -18,7 +18,18 @@
       # Go toolchain, pinned to the go.mod release line rather than following
       # nixpkgs' default `go`, so a flake.lock bump never silently moves the
       # build to a new major Go. Bump it together with the `go` line in go.mod.
-      goFor = pkgs: pkgs.go_1_27;
+      # 1.27.5 is not in nixpkgs yet: override the upstream tarball per arch.
+      goFor = pkgs:
+        (pkgs.go_1_27.overrideAttrs (old: rec {
+          version = "1.27.5";
+          src = pkgs.fetchurl {
+            url = "https://dl.google.com/go/go${version}.linux-${if pkgs.stdenv.hostPlatform.isAarch64 then "arm64" else "amd64"}.tar.gz";
+            hash = {
+              x86_64-linux = "sha256-F0so6u2rBO+YvxTuctJBItFPZvzeYYx2Aoth2fiP/5E=";
+              aarch64-linux = "sha256-Zkbw/KQfiAkK7z67/CuTqAszwynxb4oUAwKAnuoOu9s=";
+            }.${pkgs.stdenv.hostPlatform.system} or (throw "no go1.27.5 tarball hash for ${pkgs.stdenv.hostPlatform.system}");
+          };
+        }));
 
       # Only what each build needs, so editing docs/ or dev/ never rebuilds.
       webFiles = lib.fileset.unions [
