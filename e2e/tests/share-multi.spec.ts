@@ -8,7 +8,7 @@
 
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MiB, anonymousPage, expect, linkId, makeFile, sqlGet, test, type TestFile } from "../m6.ts";
+import { MiB, anonymousPage, expect, keepSingleLinkResult, linkId, makeFile, sqlGet, test, type TestFile } from "../m6.ts";
 import { readStoredZip } from "../zip.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -61,6 +61,7 @@ test("owner picks several files, edits the list and shares them as one archive",
   archiveName = /archive, (.+\.zip)\.$/.exec(summary)?.[1] ?? "";
   expect(archiveName).toMatch(/^files-\d{4}-\d{2}-\d{2}\.zip$/);
 
+  await keepSingleLinkResult(p);
   await p.locator("#share-submit").click();
   await expect(p.locator("#share-result")).toBeVisible({ timeout: 120_000 });
   await expect(p.locator("#share-link")).toBeFocused();

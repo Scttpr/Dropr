@@ -267,6 +267,16 @@ export interface ShareOptions {
   readonly maxDownloads?: number;
 }
 
+/**
+ * Keep the classic one-part share result: when the instance offers the split
+ * presentation, its checkbox is ticked by default and the tests read the
+ * single link field, so untick it.
+ */
+export async function keepSingleLinkResult(p: Page): Promise<void> {
+  const splitChk = p.locator("#split-key");
+  if (await splitChk.isVisible().catch(() => false)) await splitChk.uncheck();
+}
+
 /** Share a file from the dashboard; returns the share link. */
 export async function shareFile(owner: Owner, file: TestFile, o: ShareOptions = {}): Promise<string> {
   const p = owner.page;
@@ -274,6 +284,7 @@ export async function shareFile(owner: Owner, file: TestFile, o: ShareOptions = 
   await expect(p.locator("#share-form")).toBeVisible();
   if (o.expiresIn !== undefined) await p.locator("#expires-in").selectOption(o.expiresIn);
   if (o.maxDownloads !== undefined) await p.locator("#max-downloads").fill(String(o.maxDownloads));
+  await keepSingleLinkResult(p);
   await p.locator("#file-input").setInputFiles(file.path);
   await p.locator("#share-submit").click();
   await expect(p.locator("#share-result")).toBeVisible({ timeout: 120_000 });

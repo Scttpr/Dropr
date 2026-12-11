@@ -11,6 +11,7 @@
  */
 
 import { type TestFile, USERS, anonymousPage, downloadVia, expect, expectNoPageModule, makeFile, requestIdOf, requestKeyIds, test } from "../fixtures.ts";
+import { keepSingleLinkResult } from "../m6.ts";
 
 const MiB = 1024 * 1024;
 
@@ -36,6 +37,7 @@ for (const which of ["small", "large"] as const) {
     const p = owner.page;
     await p.goto(owner.dropr.origin + "/");
     await expect(p.locator("#share-form")).toBeVisible();
+    await keepSingleLinkResult(p);
     await p.locator("#file-input").setInputFiles(file.path);
     await expect(p.locator("#share-files li")).toHaveCount(1);
     await expect(p.locator("#share-submit")).toHaveText("Share");

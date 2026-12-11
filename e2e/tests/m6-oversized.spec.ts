@@ -6,7 +6,7 @@
  */
 
 import type { Request } from "@playwright/test";
-import { MiB, anonymousPage, createRequest, expect, makeFile, sqlGet, test } from "../m6.ts";
+import { MiB, anonymousPage, createRequest, expect, keepSingleLinkResult, makeFile, sqlGet, test } from "../m6.ts";
 
 test.describe.configure({ mode: "serial" });
 test.use({ droprConfig: { maxFileSize: "1MB" } });
@@ -47,6 +47,7 @@ test("the dashboard refuses a file over the instance limit before uploading", as
   await expect(p.locator("#share-selection")).toBeHidden();
   await expect(p.locator("#file-input")).toBeFocused();
   await p.locator("#file-input").setInputFiles(exact.path);
+  await keepSingleLinkResult(p);
   await p.locator("#share-submit").click();
   await expect(p.locator("#share-result")).toBeVisible({ timeout: 60_000 });
 });
