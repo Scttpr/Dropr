@@ -36,6 +36,50 @@ export function isAbortError(e: unknown): boolean {
   return e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError");
 }
 
+export interface RetryRunOptions extends BackoffOptions {
+  /** Failed attempts tolerated before giving up (default 5). */
+  readonly maxRetries?: number;
+  readonly signal?: AbortSignal;
+  /** Only errors it accepts are retried; others are re-thrown at once. */
+  readonly isRetryable: (e: unknown) => boolean;
+  /** Runs before each backoff sleep (e.g. to renew a token or reset a meter). */
+  readonly beforeRetry?: (e: unknown, attempt: number) => void | Promise<void>;
+}
+
+/** Lets `fn` reset the consecutive-failure count (e.g. after progress). */
+export interface RetryProgress {
+  noteProgress(): void;
+}
+
+/**
+ * Run `fn`, retrying transient failures with exponential backoff. Gives up
+ * after `maxRetries` consecutive failures without progress; `progress.noteProgress()`
+ * resets that count. Abort errors and non-retryable errors are never retried.
+ */
+export async function withRetries<T>(
+  fn: (progress: RetryProgress) => Promise<T>,
+  opts: RetryRunOptions,
+): Promise<T> {
+  const max = opts.maxRetries ?? 5;
+  let failures = 0;
+  const progress: RetryProgress = {
+    noteProgress: () => {
+      failures = 0;
+    },
+  };
+  for (;;) {
+    try {
+      return await fn(progress);
+    } catch (e) {
+      if (opts.signal?.aborted || isAbortError(e)) throw e;
+      if (!opts.isRetryable(e) || failures >= max) throw e;
+      failures++;
+      await opts.beforeRetry?.(e, failures - 1);
+      await sleep(backoffDelay(failures - 1, opts), opts.signal);
+    }
+  }
+}
+
 /** Sleep `ms`, rejecting early with the abort reason if `signal` aborts. */
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {

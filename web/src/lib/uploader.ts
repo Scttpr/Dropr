@@ -44,7 +44,7 @@ import { CIPHER_PART_SIZE, ciphertextSize, encryptPart, partCount, partPlainRang
 import { Api, ApiError } from "./api.ts";
 import { t } from "./i18n.ts";
 import { type Progress, RateMeter } from "./progress.ts";
-import { abortError, backoffDelay, isAbortError, sleep } from "./retry.ts";
+import { abortError, isAbortError, withRetries } from "./retry.ts";
 
 export type { Progress } from "./progress.ts";
 
@@ -232,24 +232,18 @@ export class Uploader {
     this.emit();
   }
 
-  private async withRetries<T>(fn: () => Promise<T>, signal: AbortSignal): Promise<T> {
-    const max = this.o.maxRetries ?? 5;
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await fn();
-      } catch (e) {
-        if (signal.aborted || isAbortError(e)) throw e;
-        if (!(e instanceof ApiError) || !e.retryable || attempt >= max) throw e;
-        await sleep(
-          backoffDelay(attempt, {
-            baseMs: this.o.retryBaseMs ?? 1000,
-            capMs: this.o.retryCapMs ?? 30_000,
-            ...(this.o.random ? { random: this.o.random } : {}),
-          }),
-          signal,
-        );
-      }
-    }
+  private withRetries<T>(fn: () => Promise<T>, signal: AbortSignal): Promise<T> {
+    return withRetries(
+      () => fn(),
+      {
+        maxRetries: this.o.maxRetries ?? 5,
+        signal,
+        isRetryable: (e) => e instanceof ApiError && e.retryable,
+        baseMs: this.o.retryBaseMs ?? 1000,
+        capMs: this.o.retryCapMs ?? 30_000,
+        ...(this.o.random ? { random: this.o.random } : {}),
+      },
+    );
   }
 
   private emit(): void {
