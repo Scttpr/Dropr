@@ -44,7 +44,7 @@ import {
 import { Api, ApiError } from "./api.ts";
 import { t } from "./i18n.ts";
 import { type Progress, RateMeter } from "./progress.ts";
-import { abortError, backoffDelay, isAbortError, sleep } from "./retry.ts";
+import { abortError, isAbortError, withRetries } from "./retry.ts";
 import { DL_SCOPE, type PageToSw, type PortToSw, type SwToPage } from "./swproto.ts";
 
 export type { Progress } from "./progress.ts";
@@ -151,74 +151,83 @@ export async function downloadToSink(opts: DownloadOptions): Promise<void> {
   let token = opts.token;
   let segments = 0; // segments written to the sink
   let bytes = 0;
-  let failures = 0;
   let renewedAt = -1;
 
+  // A rejected token (401/403/404/410 on a resume) is renewed once per
+  // position; other transient failures are retried by withRetries.
+  const canRenew = (e: unknown): boolean =>
+    e instanceof ApiError && TOKEN_REJECTED.has(e.status) && opts.renewToken !== undefined &&
+    renewedAt !== segments && segmentCipherOffset(segments) > 0;
+
   try {
-    for (;;) {
-      if (signal?.aborted) throw abortError(signal.reason);
-      const start = segmentCipherOffset(segments);
-      let reader: ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>> | null = null;
-      try {
-        const res = await api.fetchCiphertext(token, start, opts.cipherSize, signal ? { signal } : {});
-        if (res.body === null) throw new ApiError(0, "bad_response", t.statusUnexpected("no body"));
-        reader = res.body
-          .pipeThrough(lengthGuard(opts.cipherSize - start))
-          .pipeThrough(createDecryptStream(opts.contentKey, { startSegment: segments }))
-          .getReader();
-        for (;;) {
-          const r = await reader.read();
-          if (r.done) break;
-          const n = r.value.length; // read first: a sink may transfer (detach) the buffer
+    await withRetries(
+      async (progress) => {
+        if (signal?.aborted) throw abortError(signal.reason);
+        const start = segmentCipherOffset(segments);
+        let reader: ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>> | null = null;
+        try {
+          const res = await api.fetchCiphertext(token, start, opts.cipherSize, signal ? { signal } : {});
+          if (res.body === null) throw new ApiError(0, "bad_response", t.statusUnexpected("no body"));
+          reader = res.body
+            .pipeThrough(lengthGuard(opts.cipherSize - start))
+            .pipeThrough(createDecryptStream(opts.contentKey, { startSegment: segments }))
+            .getReader();
+          for (;;) {
+            const r = await reader.read();
+            if (r.done) break;
+            const n = r.value.length; // read first: a sink may transfer (detach) the buffer
+            try {
+              await opts.sink.write(r.value);
+            } catch (e) {
+              throw new SinkFailure(e);
+            }
+            segments++;
+            bytes += n;
+            if (signal?.aborted) throw abortError(signal.reason);
+            progress.noteProgress();
+            opts.onProgress?.(meter.update(bytes, now()));
+          }
+          reader = null;
           try {
-            await opts.sink.write(r.value);
+            await opts.sink.close();
           } catch (e) {
             throw new SinkFailure(e);
           }
-          segments++;
-          bytes += n;
-          if (signal?.aborted) throw abortError(signal.reason);
-          failures = 0;
-          opts.onProgress?.(meter.update(bytes, now()));
-        }
-        reader = null;
-        try {
-          await opts.sink.close();
         } catch (e) {
-          throw new SinkFailure(e);
+          if (reader !== null) reader.cancel().catch(() => undefined);
+          if (signal?.aborted) throw abortError(signal.reason);
+          if (e instanceof SinkFailure) {
+            if (isAbortError(e.cause)) throw e.cause;
+            throw new DownloadError("sink", t.saveFailed, e.cause);
+          }
+          if (e instanceof DecryptionError) {
+            throw new DownloadError("damaged", t.damaged, e);
+          }
+          throw e;
         }
-        return;
-      } catch (e) {
-        if (reader !== null) reader.cancel().catch(() => undefined);
-        if (signal?.aborted) throw abortError(signal.reason);
-        if (e instanceof SinkFailure) {
-          if (isAbortError(e.cause)) throw e.cause;
-          throw new DownloadError("sink", t.saveFailed, e.cause);
-        }
-        if (e instanceof DecryptionError) {
-          throw new DownloadError("damaged", t.damaged, e);
-        }
-        if (e instanceof ApiError && TOKEN_REJECTED.has(e.status) && opts.renewToken && renewedAt !== segments && start > 0) {
-          renewedAt = segments;
-          token = await opts.renewToken();
-          continue;
-        }
-        if (!isTransient(e)) throw e;
-        if (++failures > maxRetries) {
-          throw new DownloadError("interrupted", t.interrupted, e);
-        }
-        meter.reset(bytes, now());
-        await sleep(
-          backoffDelay(failures - 1, {
-            baseMs: opts.retryBaseMs ?? 1000,
-            capMs: opts.retryCapMs ?? 30_000,
-            ...(opts.random ? { random: opts.random } : {}),
-          }),
-          signal,
-        );
-      }
-    }
+      },
+      {
+        maxRetries,
+        ...(signal ? { signal } : {}),
+        isRetryable: (e) => isTransient(e) || canRenew(e),
+        beforeRetry: async (e) => {
+          if (canRenew(e)) {
+            renewedAt = segments;
+            token = await opts.renewToken!();
+            return;
+          }
+          meter.reset(bytes, now());
+        },
+        baseMs: opts.retryBaseMs ?? 1000,
+        capMs: opts.retryCapMs ?? 30_000,
+        ...(opts.random ? { random: opts.random } : {}),
+      },
+    );
   } catch (e) {
+    if (isTransient(e) && !(e instanceof SinkFailure) && !(e instanceof DecryptionError)) {
+      await opts.sink.abort(e).catch(() => undefined);
+      throw new DownloadError("interrupted", t.interrupted, e);
+    }
     await opts.sink.abort(e).catch(() => undefined);
     throw e;
   }
